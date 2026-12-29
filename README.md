@@ -1,7 +1,5 @@
 # Homebrew tap
 
-**Not ready yet:** the first version is still being checked, so the install command below won't work until it's published.
-
 [Enough](https://github.com/aakashkamdi/Enough-IG-instagram): Instagram without the scroll. For Macs with Apple silicon, on macOS 15.4 or later.
 
 ```bash
