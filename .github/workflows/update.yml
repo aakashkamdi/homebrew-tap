@@ -1,0 +1,66 @@
+# Looks for a new version of Enough, installs it on a real Mac, and only then publishes it here.
+# shortcut: GitHub pauses schedules after 60 days without activity in a public repo, press Run workflow to wake it
+name: Update
+on:
+  schedule: [{ cron: '23 */6 * * *' }]
+  push:
+    branches: [main]
+    paths: ['Casks/**', '.github/workflows/update.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: update
+env:
+  SOURCE: aakashkamdi/Enough-IG-instagram
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      sha: ${{ steps.look.outputs.sha }}
+      needed: ${{ steps.look.outputs.needed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$SOURCE/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+(\.[0-9]+)*$ ]]
+          gh release download "$tag" -R "$SOURCE" -p Enough-mac.zip
+          # Proves the file was built by GitHub from Enough's own code, on its main branch.
+          gh attestation verify Enough-mac.zip --repo "$SOURCE" --signer-workflow "$SOURCE/.github/workflows/mac.yml" --source-ref refs/heads/main
+          sha=$(sha256sum Enough-mac.zip | cut -d' ' -f1)
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && grep -q "\"${tag#v}\"" Casks/enough.rb && grep -q "$sha" Casks/enough.rb; then needed=false; fi
+          printf 'version=%s\nsha=%s\nneeded=%s\n' "${tag#v}" "$sha" "$needed" | tee -a "$GITHUB_OUTPUT"
+  publish:
+    needs: look
+    if: needs.look.outputs.needed == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.look.outputs.version }}
+      SHA: ${{ needs.look.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          sed -i '' -e "s/^  version .*/  version \"$VERSION\"/" -e "s/^  sha256 .*/  sha256 \"$SHA\"/" Casks/enough.rb
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --quiet || git commit -am "Enough $VERSION"
+      - name: Install it the way people will
+        run: |
+          brew --version
+          brew tap aakashkamdi/tap "$GITHUB_WORKSPACE"
+          brew install --cask aakashkamdi/tap/enough
+          test "$(plutil -extract CFBundleShortVersionString raw /Applications/Enough.app/Contents/Info.plist)" = "$VERSION"
+          codesign --verify --deep --strict /Applications/Enough.app
+          brew style aakashkamdi/tap
+          brew audit --cask aakashkamdi/tap/enough
+          brew uninstall --cask aakashkamdi/tap/enough
+          test ! -e /Applications/Enough.app
+      - run: git push origin HEAD:main
