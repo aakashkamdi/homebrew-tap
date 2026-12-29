@@ -1,6 +1,6 @@
 cask "enough" do
-  version "0"
-  sha256 "0"
+  version "3.6.0"
+  sha256 "b89ca20e430d83d61d1b8a3f90604f950ef0a6973f57ab67464cecdd25db6805"
 
   url "https://github.com/aakashkamdi/Enough-IG-instagram/releases/download/v#{version}/Enough-mac.zip"
   name "Enough"
